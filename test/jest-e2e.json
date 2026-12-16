@@ -1,0 +1,13 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": "..",
+  "testEnvironment": "node",
+  "testRegex": ".e2e-spec.ts$",
+  "transform": {
+    "^.+\\.(t|j)s$": "ts-jest"
+  },
+  "transformIgnorePatterns": [
+    "/node_modules/(?!(@exodus/bytes|uint8array-extras|@noble/hashes|@noble/ed25519|@stellar/stellar-sdk/node_modules/@noble/hashes))"
+  ],
+  "testTimeout": 30000
+}

@@ -1,0 +1,74 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  unit-and-e2e:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: rehoboth
+          POSTGRES_PASSWORD: rehoboth_test_password
+          POSTGRES_DB: rehobothwealth_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rehoboth -d rehobothwealth_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://rehoboth:rehoboth_test_password@localhost:5432/rehobothwealth_test?schema=public
+      REDIS_HOST: localhost
+      REDIS_PORT: 6379
+      REDIS_DB: 0
+      JWT_SECRET: test-only-secret-of-at-least-32-characters-long
+      JWT_EXPIRES_IN: 1h
+      STELLAR_NETWORK: testnet
+      STELLAR_HORIZON_URL: https://horizon-testnet.stellar.org
+      STELLAR_NETWORK_PASSPHRASE: Test SDF Network ; September 2015
+      STELLAR_SOROBAN_RPC_URL: https://soroban-testnet.stellar.org
+      AI_ENABLED: "false"
+      AI_PROVIDER: none
+      SWAGGER_ENABLED: "true"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Apply database migrations
+        run: npx prisma migrate deploy
+
+      - name: Unit tests
+        run: npm run test
+
+      - name: End-to-end tests
+        run: npm run test:e2e

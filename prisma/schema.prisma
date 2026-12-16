@@ -1,0 +1,394 @@
+// RehobothWealth database schema.
+// Never store private wallet keys, seed phrases, or signing material in this database.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADVISOR
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  PENDING
+  SUSPENDED
+}
+
+enum AssetType {
+  NATIVE
+  STELLAR_CREDIT
+  FIAT_STABLECOIN
+  TOKENIZED_RWA
+  OTHER
+}
+
+enum TransactionType {
+  DEPOSIT
+  WITHDRAWAL
+  TRANSFER
+  TRADE
+  YIELD_CLAIM
+  FEE
+  OTHER
+}
+
+enum TransactionStatus {
+  PENDING
+  AUTHORIZED
+  SUBMITTED
+  CONFIRMED
+  FAILED
+  CANCELLED
+}
+
+enum TransferStatus {
+  PENDING
+  AUTHORIZED
+  SUBMITTED
+  CONFIRMED
+  FAILED
+  CANCELLED
+}
+
+enum VaultStatus {
+  ACTIVE
+  PAUSED
+  CLOSED
+}
+
+enum StrategyStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  READ
+  FAILED
+}
+
+enum ComplianceCheckStatus {
+  PENDING
+  PASSED
+  FAILED
+  MANUAL_REVIEW
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String?    @unique
+  passwordHash String?    @map("password_hash")
+  displayName  String?    @map("display_name")
+  role         UserRole   @default(USER)
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  wallets          Wallet[]
+  walletChallenges WalletVerificationChallenge[]
+  portfolios       Portfolio[]
+  transactions     Transaction[]
+  vaults           Vault[]
+  deposits         Deposit[]
+  withdrawals      Withdrawal[]
+  notifications    Notification[]
+  complianceChecks ComplianceCheck[]
+  auditLogs        AuditLog[]
+
+  @@map("users")
+}
+
+model Wallet {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  address    String    @unique
+  label      String?
+  verified   Boolean   @default(false)
+  verifiedAt DateTime? @map("verified_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  user         User                          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenges   WalletVerificationChallenge[]
+  transactions Transaction[]
+  deposits     Deposit[]
+  withdrawals  Withdrawal[]
+
+  @@index([userId])
+  @@map("wallets")
+}
+
+model WalletVerificationChallenge {
+  id        String    @id @default(uuid()) @db.Uuid
+  walletId  String    @map("wallet_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  nonce     String    @unique
+  message   String
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  wallet Wallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([walletId, expiresAt])
+  @@index([userId])
+  @@map("wallet_verification_challenges")
+}
+
+model WalletAuthChallenge {
+  id        String    @id @default(uuid()) @db.Uuid
+  address   String
+  nonce     String    @unique
+  message   String
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([address, expiresAt])
+  @@map("wallet_auth_challenges")
+}
+
+model Portfolio {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  name         String
+  description  String?
+  baseCurrency String   @default("USD") @map("base_currency")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vaults Vault[]
+
+  @@unique([userId, name])
+  @@map("portfolios")
+}
+
+model Asset {
+  id              String    @id @default(uuid()) @db.Uuid
+  symbol          String
+  name            String
+  assetType       AssetType @map("asset_type")
+  issuer          String?
+  contractAddress String?   @map("contract_address")
+  network         String    @default("testnet")
+  decimals        Int       @default(7)
+  isActive        Boolean   @default(true) @map("is_active")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  deposits    Deposit[]
+  withdrawals Withdrawal[]
+
+  @@unique([symbol, issuer, network])
+  @@map("assets")
+}
+
+model Strategy {
+  id          String         @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String         @unique
+  description String?
+  category    String?
+  status      StrategyStatus @default(DRAFT)
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  vaults Vault[]
+
+  @@map("strategies")
+}
+
+model Vault {
+  id          String      @id @default(uuid()) @db.Uuid
+  userId      String      @map("user_id") @db.Uuid
+  portfolioId String?     @map("portfolio_id") @db.Uuid
+  strategyId  String?     @map("strategy_id") @db.Uuid
+  name        String
+  description String?
+  status      VaultStatus @default(ACTIVE)
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  portfolio  Portfolio?   @relation(fields: [portfolioId], references: [id], onDelete: SetNull)
+  strategy   Strategy?    @relation(fields: [strategyId], references: [id], onDelete: SetNull)
+  deposits   Deposit[]
+  withdrawal Withdrawal[]
+
+  @@index([userId])
+  @@index([portfolioId])
+  @@map("vaults")
+}
+
+model Transaction {
+  id                 String            @id @default(uuid()) @db.Uuid
+  userId             String            @map("user_id") @db.Uuid
+  walletId           String?           @map("wallet_id") @db.Uuid
+  type               TransactionType
+  status             TransactionStatus @default(PENDING)
+  amount             Decimal           @db.Decimal(28, 10)
+  assetSymbol        String            @map("asset_symbol")
+  stellarTxHash      String?           @unique @map("stellar_tx_hash")
+  sourceAccount      String?           @map("source_account")
+  destinationAccount String?           @map("destination_account")
+  memo               String?
+  metadata           Json?
+  riskDecision       Json?             @map("risk_decision")
+  authorizedAt       DateTime?         @map("authorized_at")
+  submittedAt        DateTime?         @map("submitted_at")
+  reconciledAt       DateTime?         @map("reconciled_at")
+  failureReason      String?           @map("failure_reason")
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wallet Wallet? @relation(fields: [walletId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([status])
+  @@map("transactions")
+}
+
+model Deposit {
+  id            String         @id @default(uuid()) @db.Uuid
+  userId        String         @map("user_id") @db.Uuid
+  walletId      String         @map("wallet_id") @db.Uuid
+  vaultId       String?        @map("vault_id") @db.Uuid
+  assetId       String?        @map("asset_id") @db.Uuid
+  amount        Decimal        @db.Decimal(28, 10)
+  status        TransferStatus @default(PENDING)
+  stellarTxHash String?        @unique @map("stellar_tx_hash")
+  riskDecision  Json?          @map("risk_decision")
+  submittedAt   DateTime?      @map("submitted_at")
+  reconciledAt  DateTime?      @map("reconciled_at")
+  failureReason String?        @map("failure_reason")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wallet Wallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  vault  Vault? @relation(fields: [vaultId], references: [id], onDelete: SetNull)
+  asset  Asset? @relation(fields: [assetId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([status])
+  @@map("deposits")
+}
+
+model Withdrawal {
+  id                 String         @id @default(uuid()) @db.Uuid
+  userId             String         @map("user_id") @db.Uuid
+  walletId           String         @map("wallet_id") @db.Uuid
+  vaultId            String?        @map("vault_id") @db.Uuid
+  assetId            String?        @map("asset_id") @db.Uuid
+  amount             Decimal        @db.Decimal(28, 10)
+  destinationAddress String?        @map("destination_address")
+  status             TransferStatus @default(PENDING)
+  stellarTxHash      String?        @unique @map("stellar_tx_hash")
+  riskDecision       Json?          @map("risk_decision")
+  authorizedAt       DateTime?      @map("authorized_at")
+  submittedAt        DateTime?      @map("submitted_at")
+  reconciledAt       DateTime?      @map("reconciled_at")
+  failureReason      String?        @map("failure_reason")
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wallet Wallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  vault  Vault? @relation(fields: [vaultId], references: [id], onDelete: SetNull)
+  asset  Asset? @relation(fields: [assetId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([status])
+  @@map("withdrawals")
+}
+
+model Notification {
+  id               String             @id @default(uuid()) @db.Uuid
+  userId           String             @map("user_id") @db.Uuid
+  type             String
+  title            String
+  body             String
+  status           NotificationStatus @default(PENDING)
+  metadata         Json?
+  dedupeKey        String?            @unique @map("dedupe_key")
+  deliveryAttempts Int                @default(0) @map("delivery_attempts")
+  deliveredAt      DateTime?          @map("delivered_at")
+  lastDeliveryError String?           @map("last_delivery_error")
+  readAt           DateTime?          @map("read_at")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([status])
+  @@map("notifications")
+}
+
+model ComplianceCheck {
+  id          String                @id @default(uuid()) @db.Uuid
+  userId      String?               @map("user_id") @db.Uuid
+  entityType  String                @map("entity_type")
+  entityId    String?               @map("entity_id")
+  checkType   String                @map("check_type")
+  status      ComplianceCheckStatus @default(PENDING)
+  details     Json?
+  createdAt   DateTime              @default(now()) @map("created_at")
+  completedAt DateTime?             @map("completed_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([status])
+  @@map("compliance_checks")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String?  @map("user_id") @db.Uuid
+  action     String
+  entityType String?  @map("entity_type")
+  entityId   String?  @map("entity_id")
+  metadata   Json?
+  ipAddress  String?  @map("ip_address")
+  userAgent  String?  @map("user_agent")
+  requestId  String?  @map("request_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([action])
+  @@index([createdAt])
+  @@index([entityType, entityId])
+  @@index([requestId])
+  @@map("audit_logs")
+}
+
+model RiskLimit {
+  id        String   @id @default(uuid()) @db.Uuid
+  scope     String
+  scopeId   String?  @map("scope_id")
+  metric    String
+  threshold Decimal  @db.Decimal(28, 10)
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([scope, scopeId, metric])
+  @@map("risk_limits")
+}
